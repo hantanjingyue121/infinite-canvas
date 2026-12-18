@@ -1,4 +1,4 @@
-import { Bot, CircleAlert, Download, HardDrive, MessageSquareText, Network, Palette, Pencil, Puzzle, Server, Settings2, SlidersHorizontal, Upload, X } from "lucide-react";
+import { Bot, CircleAlert, Download, HardDrive, ScrollText, MessageSquareText, Network, Palette, Pencil, Puzzle, Server, Settings2, SlidersHorizontal, Upload, X } from "lucide-react";
 import { Dialog, Tabs } from "radix-ui";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ import { ConfigChannels } from "./config-channels";
 import { ConfigExternalAgent } from "./config-external-agent";
 import { ConfigLocalProxy } from "./config-local-proxy";
 import { ConfigLocalStorage } from "./config-local-storage";
+import { ConfigGenerationLog } from "./config-generation-log";
 import { ConfigObjectStorage } from "./config-object-storage";
 import { ConfigPlugins } from "./config-plugins";
 import { ConfigPreferences } from "./config-preferences";
@@ -35,6 +36,7 @@ const allTabs: SettingsTab[] = [
     { id: "builtin:preferences", title: "偏好设置", icon: <Settings2 className="size-[18px]" />, Content: ConfigPreferences },
     { id: "builtin:prompt-sources", title: "提示词来源", icon: <MessageSquareText className="size-[18px]" />, Content: ConfigPromptSources },
     { id: "builtin:local-storage", title: "本地存储", icon: <HardDrive className="size-[18px]" />, Content: ConfigLocalStorage },
+    { id: "builtin:generation-log", title: "生成日志", icon: <ScrollText className="size-[18px]" />, page: true, Content: ConfigGenerationLog },
 ].filter((tab) => !tab.hidden);
 
 function AppConfigPanel() {

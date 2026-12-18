@@ -962,11 +962,11 @@ fixtures.push({
     id: "zhipu-video",
     cases: [
         {
-            name: "本地参考图转 data URL 以 image_url 提交，只传最小参数",
+            name: "本地参考图剥掉 data 前缀以纯 base64 提交，只传最小参数",
             input: { model: "cogvideox-flash", images: [imageData], options: { seconds: "5", size: "720x1280" } },
             steps: [{
                 method: "post", url: root + "/v1/videos/generations", headers: bearer,
-                data: { model: "cogvideox-flash", prompt: "测试提示词", image_url: imageData },
+                data: { model: "cogvideox-flash", prompt: "测试提示词", image_url: "AA==" },
                 response: { id: "task-1", task_status: "PROCESSING" },
             }],
             result: { id: "task-1" },
@@ -998,6 +998,16 @@ fixtures.push({
                 response: { task_status: "FAIL" },
             }],
             result: { status: "failed", error: "智谱视频生成失败" },
+        },
+        {
+            name: "提交被拒时透传智谱报错原文与错误码",
+            input: { model: "cogvideox-flash", images: [imageData] },
+            steps: [{
+                method: "post", url: root + "/v1/videos/generations", headers: bearer,
+                data: { model: "cogvideox-flash", prompt: "测试提示词", image_url: "AA==" },
+                response: Object.assign(new Error("Request failed with status code 400"), { response: { data: { error: { code: "1210", message: "API 调用参数有误" } } } }),
+            }],
+            error: /智谱视频提交失败：API 调用参数有误（错误码 1210）/,
         },
     ],
 });

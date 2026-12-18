@@ -51,7 +51,7 @@ export type ScriptHost = {
 
 export function buildModelApiUrl(baseUrl: string, path: string) {
     const base = baseUrl.replace(/\/+$/, "");
-    return `${base.toLowerCase().endsWith("/v1") ? base : `${base}/v1`}${path}`;
+    return `${/\/v\d+$/i.test(base) ? base : `${base}/v1`}${path}`;
 }
 
 function pluginHeaders(extra?: Record<string, string>, hasJsonBody = false): Record<string, string> {

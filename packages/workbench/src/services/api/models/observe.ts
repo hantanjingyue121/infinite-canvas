@@ -3,6 +3,7 @@ import type { ModelCallFinished, ModelCallKind, ModelCallRequest, ModelCallRespo
 import { ModelExecutionError, modelErrorMessages } from "@infinite-canvas/shared/model-http";
 import { emitPluginEvent } from "@workbench/lib/plugins/runtime";
 import { findModelGroup, useConfigStore } from "@workbench/stores/use-config-store";
+import { useGenerationLogStore } from "@workbench/stores/use-generation-log-store";
 import type { ModelAdapter } from "./types";
 
 /**
@@ -22,11 +23,13 @@ export function startModelCall(kind: ModelCallKind, config: ModelExecutionConfig
     const finish = (status: ModelCallFinished["status"], usage?: ModelCallUsage, errorMessage?: string, errorCode?: string, response?: ModelCallResponse, upstream?: ModelCallUpstream[]) => {
         if (finished) return;
         finished = true;
-        emitPluginEvent("model.call.finished", {
+        const entry: ModelCallFinished = {
             ...started, status: signal?.aborted ? "cancelled" : status,
             finishedAt: Date.now(), durationMs: performance.now() - clock, usage, errorMessage, errorCode, response,
             ...(upstream && { upstream }),
-        });
+        };
+        try { useGenerationLogStore.getState().record(entry); } catch { /* 日志失败不能影响生成 */ }
+        emitPluginEvent("model.call.finished", entry);
     };
     return {
         finish,
