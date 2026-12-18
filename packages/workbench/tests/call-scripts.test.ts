@@ -99,6 +99,13 @@ async function checkCase(script: CallScript, sample: Case) {
                     for (const event of events) onEvent(event);
                 },
                 onDelta: (text: string) => deltas.push(text),
+                poll: async (request: () => Promise<unknown>, extract: (value: unknown) => unknown) => {
+                    for (;;) {
+                        const result = extract(await request());
+                        if (result !== null && result !== undefined && result !== false) return result;
+                    }
+                },
+                sleep: async () => {},
                 toBlob: async (source: string) => {
                     assert.ok([imageUrl, lastImageUrl, videoUrl, audioUrl].includes(source), "未知参考素材");
                     return source === videoUrl ? videoBlob : source === audioUrl ? audioBlob : imageBlob;
@@ -884,6 +891,53 @@ for (const response of [{ status: "expired" }, { status: "done", video: { url: v
         result: { status: "failed" },
     });
 }
+
+const modelscopeOssUrl = "https://modelscope-studios.oss-cn-zhangjiakou.aliyuncs.com/aigc/text-to-image/reference.png";
+fixtures.push({
+    id: "modelscope-video",
+    cases: [
+        {
+            name: "本地参考图先经魔搭图生图换成 OSS 链接再提交视频，Wan 模型自动映射",
+            input: { model: "Wan-AI/Wan2.2-I2V-A14B", images: [imageData], options: { seconds: "5", size: "720x1280" } },
+            steps: [
+                {
+                    method: "post", url: root + "/v1/images/generations", headers: { "X-ModelScope-Async-Mode": "true" },
+                    data: { model: "Qwen/Qwen-Image-Edit-2511", prompt: "保持原样输出，不要改变画面内容和构图", image_url: [imageData] },
+                    response: { task_id: "edit-1" },
+                },
+                {
+                    method: "get", url: root + "/v1/tasks/edit-1", headers: { "X-ModelScope-Task-Type": "image_generation" },
+                    response: { task_status: "SUCCEED", output_images: [modelscopeOssUrl] },
+                },
+                {
+                    method: "post", url: root + "/v1/videos/generations", headers: { "X-ModelScope-Async-Mode": "true" },
+                    data: { model: "Wan-AI/Wan2.1-T2V-1.3B", prompt: "测试提示词", duration: 5, size: "720x1280", media: [{ type: "image", url: modelscopeOssUrl }] },
+                    response: { task_id: "task-1" },
+                },
+            ],
+            result: { id: "task-1" },
+        },
+        {
+            name: "可信 OSS 参考图直传，不换链",
+            input: { model: "MiniMax/MiniMax-H3", images: [modelscopeOssUrl], options: { seconds: "5", size: "720x1280" } },
+            steps: [{
+                method: "post", url: root + "/v1/videos/generations", headers: { "X-ModelScope-Async-Mode": "true" },
+                data: { model: "MiniMax/MiniMax-H3", prompt: "测试提示词", duration: 5, size: "720x1280", media: [{ type: "image", url: modelscopeOssUrl }] },
+                response: { task_id: "task-1" },
+            }],
+            result: { id: "task-1" },
+        },
+        {
+            name: "查询已完成任务返回视频地址",
+            input: { taskId: "task-1" },
+            steps: [{
+                method: "get", url: root + "/v1/tasks/task-1", headers: { "X-ModelScope-Task-Type": "video_generation" },
+                response: { task_status: "SUCCEED", outputs: { url: videoUrl } },
+            }],
+            result: { status: "completed", result: { url: videoUrl } },
+        },
+    ],
+});
 
 test("每个内置脚本都有独立输入输出样例，且 ID 不重复", () => {
     const actual = builtinCallScripts.map((script) => script.id).sort();
