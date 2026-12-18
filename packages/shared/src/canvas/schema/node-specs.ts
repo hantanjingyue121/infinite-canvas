@@ -15,6 +15,7 @@ export const NODE_DEFAULT_SIZE = {
     [CanvasNodeType.Group]: { width: 760, height: 480, title: "组" },
     [CanvasNodeType.Note]: { width: 320, height: 320, title: "便签" },
     [CanvasNodeType.Subject]: { width: 340, height: 360, title: "主体" },
+    [CanvasNodeType.Timeline]: { width: 760, height: 460, title: "时间线" },
 } satisfies Record<CanvasNodeType, { width: number; height: number; title: string }>;
 
 export const NODE_SPECS = {
@@ -45,6 +46,10 @@ export const NODE_SPECS = {
     [CanvasNodeType.Subject]: {
         width: 340, height: 360, title: NODE_DEFAULT_SIZE[CanvasNodeType.Subject].title,
         metadata: { content: "", status: "idle", subjectDescription: "" },
+    },
+    [CanvasNodeType.Timeline]: {
+        width: 760, height: 460, title: NODE_DEFAULT_SIZE[CanvasNodeType.Timeline].title,
+        metadata: { status: "idle", timelineOrder: [] },
     },
 } satisfies Record<CanvasNodeType, CanvasNodeSpec>;
 
