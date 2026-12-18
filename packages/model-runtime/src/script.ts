@@ -214,13 +214,18 @@ function createPoll(signal?: AbortSignal) {
     return async function poll<T, R>(request: () => Promise<T>, extract: (value: T) => R | null | undefined | false, options?: PluginPollOptions): Promise<R> {
         const intervalMs = options?.intervalMs ?? 2500;
         const timeoutMs = options?.timeoutMs ?? 300000;
-        const deadline = performance.now() + timeoutMs;
+        const startedAt = performance.now();
+        const deadline = startedAt + timeoutMs;
         for (;;) {
             if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
             const result = extract(await request());
             if (result !== null && result !== undefined && result !== false) return result;
-            if (performance.now() >= deadline) throw new Error("插件轮询超时，请检查调用脚本或稍后重试");
-            await sleep(intervalMs, signal);
+            const now = performance.now();
+            if (now >= deadline) throw new Error("插件轮询超时，请检查调用脚本或稍后重试");
+            // 先快后慢：前期加密轮询让快任务早感知完成，后期回到 intervalMs；总上限不变。
+            const elapsed = now - startedAt;
+            const stepped = elapsed < 15000 ? 1000 : elapsed < 60000 ? 2500 : intervalMs;
+            await sleep(Math.min(intervalMs, stepped, deadline - now), signal);
         }
     };
 }

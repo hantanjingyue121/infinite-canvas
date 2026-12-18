@@ -92,7 +92,7 @@ function buildComposerGenerationContext(inputs: NodeGenerationInput[], tokens: R
                     labelByNodeId.set(resource.nodeId, label);
                     signals.push(resource.signal);
                     if (resource.type === "text") textBlocks.push(textBlock(label, resource.text || ""));
-                    else selectedInputs.push(resource);
+                    else { selectedInputs.push(resource); if (resource.text) textBlocks.push(textBlock(label, resource.text)); }
                 }
                 return resource.type === "text" ? `【${label}】` : label;
             });
@@ -135,7 +135,7 @@ function flattenGenerationInputs(inputs: NodeGenerationInput[]) {
 
 function readNodeGenerationResource(node: ReadonlyCanvasNode, mode: "render" | "execute", binding?: ScopeBinding): NodeGenerationResourceInput[] {
     const resource = readNodeResource(node, mode, binding);
-    if (resource?.kind === "image" && (resource.storageKey || resource.url)) return [{ nodeId: node.id, signal: resource.signal, type: "image", title: node.title, image: { id: node.id, name: `${node.title || node.id}.png`, type: node.metadata?.mimeType || "image/png", dataUrl: resource.url, storageKey: resource.storageKey } }];
+    if (resource?.kind === "image" && (resource.storageKey || resource.url)) return [{ nodeId: node.id, signal: resource.signal, type: "image", title: node.title, text: resource.text, image: { id: node.id, name: `${node.title || node.id}.png`, type: node.metadata?.mimeType || "image/png", dataUrl: resource.url, storageKey: resource.storageKey } }];
     if (resource?.kind === "video" && (resource.storageKey || resource.url)) return [{ nodeId: node.id, signal: resource.signal, type: "video", title: node.title, video: { id: node.id, name: `${node.title || node.id}.mp4`, type: node.metadata?.mimeType || "video/mp4", url: resource.url, storageKey: resource.storageKey, bytes: node.metadata?.bytes, width: node.metadata?.naturalWidth, height: node.metadata?.naturalHeight, durationMs: node.metadata?.durationMs } }];
     if (resource?.kind === "audio" && (resource.storageKey || resource.url)) return [{ nodeId: node.id, signal: resource.signal, type: "audio", title: node.title, audio: { id: node.id, name: `${node.title || node.id}.mp3`, type: node.metadata?.mimeType || "audio/mpeg", url: resource.url, storageKey: resource.storageKey, durationMs: node.metadata?.durationMs } }];
     if (resource?.kind === "text" && resource.text) return [{ nodeId: node.id, signal: resource.signal, type: "text", title: node.title, text: resource.text }];

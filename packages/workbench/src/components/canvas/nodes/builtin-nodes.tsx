@@ -48,7 +48,13 @@ export function registerBuiltinNodes() {
     });
     builtinPlugin.extensions.contribute(nodeResources, {
         id: "builtin:subject-resource",
-        value: { resolve: (node): CanvasNodeResource | null => node.type === CanvasNodeType.Subject && node.metadata?.content ? { kind: "image", url: node.metadata.content } : null },
+        value: { resolve: (node): CanvasNodeResource | null => {
+            if (node.type !== CanvasNodeType.Subject) return null;
+            const description = node.metadata?.subjectDescription?.trim();
+            const text = description ? `主体「${node.title}」：${description}（生成时保持外貌、发型、服装与风格一致）` : undefined;
+            if (node.metadata?.storageKey || node.metadata?.content) return { kind: "image", url: node.metadata.content, storageKey: node.metadata.storageKey, text };
+            return text ? { kind: "text", text } : null;
+        } },
     });
     for (const kind of ["text", "image", "video", "audio"] as const) builtinPlugin.extensions.contribute(nodeResources, {
         id: `builtin:${kind}-resource`,

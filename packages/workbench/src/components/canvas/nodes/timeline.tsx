@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { workbenchMessageOptions } from "@workbench/components/ui/sonner";
-import { ChevronLeft, ChevronRight, Clapperboard, Download, Pause, Play, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clapperboard, Download, Music, Pause, Play, RotateCcw } from "lucide-react";
 import type { CanvasNodeContentProps } from "@infinite-canvas/plugin-sdk";
 import { canvasApply } from "@infinite-canvas/plugin-sdk/builtin";
 import { CanvasNodeType } from "@infinite-canvas/shared/canvas/schema/canvas";
@@ -10,7 +10,18 @@ import { readNodeResource } from "@workbench/lib/canvas/node-registry";
 
 // 饭与日子画布新增：时间线节点（轻量剪辑）。
 // 把多个视频（或图片）节点连进来排序，预览连播，段间 0.5 秒叠化转场，浏览器内实时录制导出 MP4。
+// 音频节点连入作配乐（预览同步播放、导出混入音轨并结尾淡出）；每段可编辑字幕，预览与导出底部居中显示。
 const TRANSITION = 0.5;
+// 元素接力转场：叠化 / 涟漪放大（花瓣落水）/ 水珠滑落（荷叶水珠带出下一景）/ 季节变换（同机位）/ 升空穿云 / 日落星空。
+const TRANSITIONS = [
+    { id: "dissolve", label: "叠化" },
+    { id: "ripple", label: "涟漪放大" },
+    { id: "droplet", label: "水珠滑落" },
+    { id: "season", label: "季节变换" },
+    { id: "rise", label: "升空穿云" },
+    { id: "nightfall", label: "日落星空" },
+] as const;
+type TransitionId = typeof TRANSITIONS[number]["id"];
 const IMAGE_SECONDS = 3;
 
 type Clip = {
@@ -41,10 +52,79 @@ function probeImage(src: string): Promise<{ duration: number; width: number; hei
         image.src = src;
     });
 }
-function drawCover(ctx: CanvasRenderingContext2D, source: CanvasImageSource, sw: number, sh: number, w: number, h: number, zoom = 1) {
+function drawCover(ctx: CanvasRenderingContext2D, source: CanvasImageSource, sw: number, sh: number, w: number, h: number, zoom = 1, dx = 0, dy = 0) {
     const scale = Math.max(w / sw, h / sh) * zoom;
     const dw = sw * scale, dh = sh * scale;
-    ctx.drawImage(source, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    ctx.drawImage(source, (w - dw) / 2 + dx, (h - dh) / 2 + dy, dw, dh);
+}
+// 导出时按转场类型绘制 incoming 片段，progress 0→1。
+function drawTransition(ctx: CanvasRenderingContext2D, type: TransitionId, progress: number, draw: (zoom: number, dx: number, dy: number) => void, w: number, h: number) {
+    const p = Math.min(1, Math.max(0, progress));
+    ctx.save();
+    try {
+        if (type === "ripple") {
+            ctx.beginPath();
+            ctx.arc(w / 2, h * 0.65, p * Math.hypot(w, h) * 0.75, 0, Math.PI * 2);
+            ctx.clip();
+            draw(1 + 0.08 * (1 - p), 0, 0);
+        } else if (type === "droplet") {
+            ctx.beginPath();
+            ctx.rect(0, 0, w, p * h);
+            ctx.clip();
+            draw(1, 0, -(1 - p) * h * 0.06);
+        } else if (type === "season") {
+            ctx.globalAlpha = p;
+            ctx.filter = `saturate(${0.35 + 0.65 * p}) brightness(${0.85 + 0.15 * p})`;
+            draw(1 + 0.03 * (1 - p), 0, 0);
+        } else if (type === "rise") {
+            ctx.globalAlpha = p;
+            draw(1 + 0.05 * (1 - p), 0, -(1 - p) * h * 0.08);
+        } else if (type === "nightfall") {
+            ctx.globalAlpha = p;
+            ctx.filter = `brightness(${0.3 + 0.7 * p})`;
+            draw(1, 0, 0);
+            ctx.globalAlpha = Math.sin(Math.PI * p) * 0.35;
+            ctx.fillStyle = "#000";
+            ctx.fillRect(0, 0, w, h);
+        } else {
+            ctx.globalAlpha = p;
+            draw(1, 0, 0);
+        }
+    } catch { /* 帧未就绪 */ }
+    ctx.restore();
+}
+// 预览时 incoming/outgoing 的 CSS 样式（与导出效果对应）。
+function previewStyle(type: TransitionId, role: "in" | "out" | "idle"): React.CSSProperties {
+    const base: React.CSSProperties = { transition: `opacity ${TRANSITION}s linear, transform ${TRANSITION}s linear, clip-path ${TRANSITION}s linear, filter ${TRANSITION}s linear` };
+    if (role === "idle") return { ...base, opacity: 0, clipPath: type === "ripple" ? "circle(0% at 50% 65%)" : type === "droplet" ? "inset(0 0 100% 0)" : undefined, transform: type === "rise" ? "translateY(-6%) scale(1.05)" : undefined, filter: type === "season" ? "saturate(0.35) brightness(0.85)" : type === "nightfall" ? "brightness(0.3)" : undefined };
+    if (role === "in") return { ...base, opacity: 1, clipPath: type === "ripple" ? "circle(120% at 50% 65%)" : type === "droplet" ? "inset(0 0 0% 0)" : undefined, transform: "translateY(0) scale(1)", filter: "saturate(1) brightness(1)" };
+    return { ...base, opacity: 1, transform: type === "rise" ? "translateY(5%) scale(1.05)" : undefined, filter: type === "nightfall" ? "brightness(0.35)" : undefined };
+}
+
+function drawSubtitle(ctx: CanvasRenderingContext2D, text: string, w: number, h: number) {
+    const value = text.trim();
+    if (!value) return;
+    const fontSize = Math.max(20, Math.round(h * 0.032));
+    ctx.font = `600 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    const maxWidth = w * 0.88;
+    const lines: string[] = [];
+    let line = "";
+    for (const char of value) {
+        if (line && ctx.measureText(line + char).width > maxWidth) { lines.push(line); line = char; }
+        else line += char;
+    }
+    if (line) lines.push(line);
+    const lineHeight = fontSize * 1.35;
+    lines.forEach((item, index) => {
+        const y = h - h * 0.055 - (lines.length - 1 - index) * lineHeight;
+        ctx.lineWidth = Math.max(3, fontSize / 7);
+        ctx.strokeStyle = "rgba(0,0,0,0.75)";
+        ctx.strokeText(item, w / 2, y);
+        ctx.fillStyle = "#fff";
+        ctx.fillText(item, w / 2, y);
+    });
 }
 
 export function TimelineContent({ ctx }: CanvasNodeContentProps) {
@@ -70,6 +150,46 @@ export function TimelineContent({ ctx }: CanvasNodeContentProps) {
         return ordered;
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [ctx, node.metadata?.timelineOrder, ctx.getConnections().length, ctx.getUpstream().map((item) => `${item.id}:${item.metadata?.storageKey || item.metadata?.content || ""}`).join(",")]);
+
+    const music = useMemo(() => {
+        const item = ctx.getUpstream().find((entry) => entry.type === CanvasNodeType.Audio);
+        if (!item) return null;
+        const resource = readNodeResource(item, "render", ctx.scope);
+        if (!resource || resource.kind !== "audio" || !(resource.storageKey || resource.url)) return null;
+        return { id: item.id, title: item.title, key: `${item.id}|${resource.storageKey || ""}|${resource.url || ""}`, storageKey: resource.storageKey, url: resource.url };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [ctx, ctx.getConnections().length, ctx.getUpstream().map((item) => `${item.id}:${item.metadata?.storageKey || item.metadata?.content || ""}`).join(",")]);
+    const [musicSrc, setMusicSrc] = useState("");
+    useEffect(() => {
+        if (!music) { setMusicSrc(""); return; }
+        let cancelled = false;
+        const controller = new AbortController();
+        void ctx.media.read(music.storageKey, music.url, controller.signal)
+            .then((blob) => { if (!cancelled) setMusicSrc(URL.createObjectURL(blob)); })
+            .catch((error) => { if (!cancelled && !controller.signal.aborted) console.error("[timeline] load music", error); });
+        return () => { cancelled = true; controller.abort(); };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [music?.key]);
+
+    const savedSubtitles = node.metadata?.timelineSubtitles || {};
+    const [draftSubtitles, setDraftSubtitles] = useState<Record<string, string>>({});
+    const subtitles = { ...savedSubtitles, ...draftSubtitles };
+    const [editing, setEditing] = useState(0);
+    const transitionOf = (clipId: string): TransitionId => {
+        const value = node.metadata?.timelineTransitions?.[clipId];
+        return TRANSITIONS.some((item) => item.id === value) ? value as TransitionId : "dissolve";
+    };
+    const saveTransition = (clipId: string, type: TransitionId) => {
+        const next = { ...(node.metadata?.timelineTransitions || {}), [clipId]: type };
+        void ctx.commands.execute(canvasApply, { ops: [{ type: "update_node", id: node.id, metadata: { timelineTransitions: next } }] }, { scope: ctx.scope })
+            .catch((error) => { if (!ctx.scope.signal.aborted) toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); });
+    };
+    const saveSubtitle = (clipId: string, text: string) => {
+        const next = { ...savedSubtitles, [clipId]: text };
+        if (!text.trim()) delete next[clipId];
+        void ctx.commands.execute(canvasApply, { ops: [{ type: "update_node", id: node.id, metadata: { timelineSubtitles: next } }] }, { scope: ctx.scope })
+            .catch((error) => { if (!ctx.scope.signal.aborted) toast.error(getPluginErrorMessage(error), workbenchMessageOptions.error); });
+    };
 
     const [loaded, setLoaded] = useState<Record<string, LoadedClip>>({});
     const loadedRef = useRef<Record<string, LoadedClip>>({});
@@ -104,6 +224,7 @@ export function TimelineContent({ ctx }: CanvasNodeContentProps) {
 
     // ---- 预览连播 + 叠化 ----
     const mediaRefs = useRef(new Map<string, HTMLVideoElement>());
+    const musicRef = useRef<HTMLAudioElement | null>(null);
     const timers = useRef<number[]>([]);
     const [playing, setPlaying] = useState(false);
     const [active, setActive] = useState(0);
@@ -143,6 +264,7 @@ export function TimelineContent({ ctx }: CanvasNodeContentProps) {
         setPlaying(false);
         setFading(null);
         mediaRefs.current.forEach((element) => element.pause());
+        musicRef.current?.pause();
     };
     const startPlayback = (from = 0) => {
         if (!allReady) return;
@@ -151,6 +273,11 @@ export function TimelineContent({ ctx }: CanvasNodeContentProps) {
         setActive(from);
         setFading(null);
         setPlaying(true);
+        if (musicRef.current) {
+            const offset = ready.slice(0, from).reduce((sum, clip) => sum + clip.duration - TRANSITION, 0);
+            musicRef.current.currentTime = Math.max(0, offset);
+            void musicRef.current.play().catch(() => undefined);
+        }
         stateRef.current = { playing: true, active: from, fading: null };
         playClip(from);
     };
@@ -194,10 +321,19 @@ export function TimelineContent({ ctx }: CanvasNodeContentProps) {
             return video;
         });
         let audioContext: AudioContext | null = null;
+        let musicElement: HTMLAudioElement | null = null;
+        let musicGain: GainNode | null = null;
         try {
             audioContext = new AudioContext();
             const destination = audioContext.createMediaStreamDestination();
             let hasAudio = false;
+            if (musicSrc) {
+                musicElement = new Audio(musicSrc);
+                musicElement.loop = true;
+                musicGain = audioContext.createGain();
+                audioContext.createMediaElementSource(musicElement).connect(musicGain).connect(destination);
+                hasAudio = true;
+            }
             for (const element of elements) {
                 if (element instanceof HTMLVideoElement) {
                     try { audioContext.createMediaElementSource(element).connect(destination); hasAudio = true; } catch { /* 无音轨 */ }
@@ -213,12 +349,14 @@ export function TimelineContent({ ctx }: CanvasNodeContentProps) {
         const started = new Set<number>();
         setExporting(0);
         recorder.start(250);
+        if (musicElement) { musicElement.currentTime = 0; void musicElement.play().catch(() => undefined); }
         const startAt = performance.now();
         await new Promise<void>((resolve) => {
             const frame = () => {
                 const t = (performance.now() - startAt) / 1000;
                 if (exportCancel.current || t >= total) { resolve(); return; }
                 setExporting(Math.min(99, Math.round(t / total * 100)));
+                if (musicGain && audioContext) musicGain.gain.value = Math.min(1, Math.max(0, total - t));
                 context.fillStyle = "#000";
                 context.fillRect(0, 0, width, height);
                 ready.forEach((clip, index) => {
@@ -230,17 +368,25 @@ export function TimelineContent({ ctx }: CanvasNodeContentProps) {
                         element.currentTime = 0;
                         void element.play().catch(() => undefined);
                     }
-                    const alpha = index > 0 && local < TRANSITION ? local / TRANSITION : 1;
-                    context.globalAlpha = alpha;
                     const zoom = clip.kind === "image" ? 1 + 0.05 * (local / clip.duration) : 1;
-                    try { drawCover(context, element, clip.width, clip.height, width, height, zoom); } catch { /* 帧未就绪 */ }
-                    context.globalAlpha = 1;
+                    if (index > 0 && local < TRANSITION) {
+                        drawTransition(context, transitionOf(clip.id), local / TRANSITION,
+                            (extraZoom, dx, dy) => drawCover(context, element, clip.width, clip.height, width, height, zoom * extraZoom, dx, dy), width, height);
+                    } else {
+                        try { drawCover(context, element, clip.width, clip.height, width, height, zoom); } catch { /* 帧未就绪 */ }
+                    }
                 });
+                const current = ready.reduce((found, clip, index) => {
+                    const local = t - offsets[index];
+                    return local >= 0 && local <= clip.duration ? index : found;
+                }, -1);
+                if (current >= 0) drawSubtitle(context, subtitles[ready[current].id] || "", width, height);
                 requestAnimationFrame(frame);
             };
             requestAnimationFrame(frame);
         });
         elements.forEach((element) => { if (element instanceof HTMLVideoElement) element.pause(); });
+        musicElement?.pause();
         await new Promise<void>((resolve) => { recorder.onstop = () => resolve(); recorder.stop(); });
         await audioContext?.close().catch(() => undefined);
         setExporting(null);
@@ -264,18 +410,17 @@ export function TimelineContent({ ctx }: CanvasNodeContentProps) {
 
     return (
         <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl" style={{ background: theme.node.fill, color: theme.node.text }}>
-            <div className="relative min-h-0 flex-1 bg-black">
+            <div className="relative min-h-0 flex-1 bg-black" style={{ containerType: "inline-size" }}>
                 {ready.length === 0 ? (
                     <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center" style={{ color: theme.node.placeholder }}>
                         <Clapperboard className="size-8 opacity-40" />
                         <span className="text-sm">把视频节点连到时间线</span>
-                        <span className="text-xs opacity-70">连入的片段按顺序连播，段间 0.5 秒叠化转场，可导出 MP4</span>
+                        <span className="text-xs opacity-70">连入的片段按顺序连播，段间 0.5 秒叠化转场，可导出 MP4；音频节点连入作配乐，每段可加字幕</span>
                     </div>
                 ) : ready.map((clip, index) => {
-                    const visible = index === active || index === fading;
+                    const role = index === fading ? "in" : index === active ? (fading !== null ? "out" : "in") : "idle";
                     const style: React.CSSProperties = {
-                        opacity: index === fading ? 1 : visible ? 1 : 0,
-                        transition: `opacity ${TRANSITION}s linear`,
+                        ...previewStyle(transitionOf(clip.id), role),
                         zIndex: index === fading ? 2 : 1,
                         pointerEvents: "none",
                     };
@@ -297,6 +442,15 @@ export function TimelineContent({ ctx }: CanvasNodeContentProps) {
                             className="absolute inset-0 h-full w-full object-contain" style={style} />
                     );
                 })}
+                {musicSrc ? <audio ref={musicRef} src={musicSrc} loop preload="auto" /> : null}
+                {(() => {
+                    const shown = ready[fading ?? active];
+                    const text = shown ? (subtitles[shown.id] || "").trim() : "";
+                    return text ? (
+                        <div className="pointer-events-none absolute inset-x-0 bottom-[5.5%] z-10 px-[6%] text-center font-semibold text-white"
+                            style={{ fontSize: "clamp(13px, 2.2cqw, 28px)", lineHeight: 1.35, textShadow: "0 1px 3px rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.7)" }}>{text}</div>
+                    ) : null;
+                })()}
                 {exporting !== null ? (
                     <div className="absolute inset-x-0 bottom-0 z-10 bg-black/70 px-4 py-2 text-xs text-white">
                         导出中 {exporting}%（实时录制，请勿切走页面）
@@ -306,13 +460,33 @@ export function TimelineContent({ ctx }: CanvasNodeContentProps) {
             </div>
             <div className="thin-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto px-3 pt-2" {...stop}>
                 {clips.length === 0 ? <span className="text-xs opacity-50">暂无片段</span> : clips.map((clip, index) => (
-                    <span key={clip.id} className="inline-flex shrink-0 items-center gap-0.5 rounded-full py-0.5 pl-2 pr-0.5 text-[11px]"
-                        style={{ background: index === active && playing ? theme.node.activeStroke : "rgba(127,127,127,0.18)", color: index === active && playing ? "#fff" : undefined }}>
-                        {index + 1}. {clip.title}{loaded[clip.key] ? ` ${loaded[clip.key].duration.toFixed(1)}s` : " …"}
+                    <span key={clip.id} className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full py-0.5 pl-2 pr-0.5 text-[11px]"
+                        style={{ background: index === active && playing ? theme.node.activeStroke : "rgba(127,127,127,0.18)", color: index === active && playing ? "#fff" : undefined, outline: index === editing ? `1px solid ${theme.node.activeStroke}` : undefined }}
+                        onClick={() => { setEditing(index); setActive(index); }}>
+                        {index + 1}. {clip.title}{loaded[clip.key] ? ` ${loaded[clip.key].duration.toFixed(1)}s` : " …"}{subtitles[clip.id]?.trim() ? " ·字幕" : ""}
                         <button type="button" aria-label="前移" className="rounded-full p-0.5 hover:opacity-70 disabled:opacity-30" disabled={index === 0} onClick={() => move(index, -1)}><ChevronLeft className="size-3.5" /></button>
                         <button type="button" aria-label="后移" className="rounded-full p-0.5 hover:opacity-70 disabled:opacity-30" disabled={index === clips.length - 1} onClick={() => move(index, 1)}><ChevronRight className="size-3.5" /></button>
                     </span>
                 ))}
+            </div>
+            <div className="flex shrink-0 items-center gap-2 px-3 pt-1.5" {...stop}>
+                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] opacity-60"><Music className="size-3.5" />{music ? `配乐：${music.title}` : "连音频节点作配乐"}</span>
+                {clips[editing] && editing > 0 ? (
+                    <select value={transitionOf(clips[editing].id)} aria-label="转入转场"
+                        className="h-7 shrink-0 rounded-full bg-transparent px-2 text-xs outline-none"
+                        style={{ border: `1px solid ${theme.toolbar.border}`, color: theme.node.text }}
+                        onChange={(event) => saveTransition(clips[editing].id, event.target.value as TransitionId)}>
+                        {TRANSITIONS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                    </select>
+                ) : null}
+                {clips[editing] ? (
+                    <input value={subtitles[clips[editing].id] || ""} placeholder={`第 ${editing + 1} 段字幕（点上方片段切换）`}
+                        className="h-7 min-w-0 flex-1 rounded-full bg-transparent px-3 text-xs outline-none"
+                        style={{ border: `1px solid ${theme.toolbar.border}`, color: theme.node.text }}
+                        onChange={(event) => setDraftSubtitles((draft) => ({ ...draft, [clips[editing].id]: event.target.value }))}
+                        onBlur={(event) => saveSubtitle(clips[editing].id, event.target.value)}
+                        onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+                ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-2 px-3 py-2.5" {...stop}>
                 <button type="button" className={buttonClass} style={{ background: theme.toolbar.panel, border: `1px solid ${theme.toolbar.border}` }}
@@ -323,7 +497,7 @@ export function TimelineContent({ ctx }: CanvasNodeContentProps) {
                     disabled={!allReady || exporting !== null} onClick={() => startPlayback(0)}>
                     <RotateCcw className="size-3.5" />重播
                 </button>
-                <span className="text-xs opacity-60">{clips.length} 段 · 共 {total.toFixed(1)}s · 叠化 0.5s</span>
+                <span className="text-xs opacity-60">{clips.length} 段 · 共 {total.toFixed(1)}s · 转场 0.5s</span>
                 <span className="flex-1" />
                 {exporting !== null ? (
                     <button type="button" className={buttonClass} style={{ background: "#dc2626", color: "#fff" }} onClick={() => { exportCancel.current = true; }}>取消导出</button>

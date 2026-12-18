@@ -110,14 +110,19 @@ export class ModelTasks {
                     }
                 }
                 const remote = record.remote!;
-                for (let attempt = 0; attempt < 120; attempt++) {
+                // 先快后慢轮询，总上限与原 120 次×2.5 秒一致，到限仍置 paused。
+                const pollStartedAt = Date.now();
+                const pollDeadline = pollStartedAt + 297500;
+                for (;;) {
                     signal.throwIfAborted();
                     const result = await executeModel(this.storage, { action: "video-query", call: remote.call }, signal, onText, { taskId, remote });
                     if (typeof result === "object" && "collection" in result) {
                         await save({ status: "completed", result });
                         return;
                     }
-                    if (attempt < 119) await delay(2500, undefined, { signal });
+                    const elapsed = Date.now() - pollStartedAt;
+                    if (Date.now() >= pollDeadline) break;
+                    await delay(Math.min(elapsed < 30000 ? 1500 : elapsed < 120000 ? 2500 : 5000, pollDeadline - Date.now()), undefined, { signal });
                 }
                 await save({ status: "paused", code: "MODEL_TASK_PAUSED" });
             } catch (error) {

@@ -85,6 +85,8 @@ export const nodeMetadataSchema = z.object({
     groupId: z.string().optional(),
     subjectDescription: z.string().optional(),
     timelineOrder: z.array(z.string()).optional(),
+    timelineSubtitles: z.record(z.string(), z.string()).optional(),
+    timelineTransitions: z.record(z.string(), z.string()).optional(),
     interactive: z.boolean().optional(),
 }).passthrough();
 export type CanvasNodeMetadata = z.infer<typeof nodeMetadataSchema>;

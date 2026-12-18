@@ -25,8 +25,11 @@ export function videoChannelFingerprint(config: AiConfig, model: string, token: 
 }
 
 export async function waitForVideoGenerationTask(config: AiConfig | (() => Promise<AiConfig>), task: VideoGenerationTask, options?: ModelRequestOptions): Promise<VideoGenerationResult> {
-    // 魔搭等异步视频队列常超过 5 分钟，轮询上限放宽到约 30 分钟，任务编号已保存可恢复查询。
-    for (let attempt = 0; attempt < 360; attempt += 1) {
+    // 魔搭等异步视频队列常超过 5 分钟，轮询上限约 30 分钟，任务编号已保存可恢复查询。
+    // 先快后慢：1 分钟内每 2 秒、5 分钟内每 5 秒、之后每 10 秒，总上限不变。
+    const startedAt = Date.now();
+    const deadline = startedAt + 1795000;
+    for (;;) {
         if (options?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
         const current = typeof config === "function" ? await config() : config;
         options?.signal?.throwIfAborted();
@@ -37,8 +40,9 @@ export async function waitForVideoGenerationTask(config: AiConfig | (() => Promi
             error.name = "VideoTaskFailed";
             throw error;
         }
-        if (attempt === 359) break;
-        await delay(5000, options?.signal);
+        const elapsed = Date.now() - startedAt;
+        if (Date.now() >= deadline) break;
+        await delay(Math.min(elapsed < 60000 ? 2000 : elapsed < 300000 ? 5000 : 10000, deadline - Date.now()), options?.signal);
     }
     throw new ModelExecutionError("MODEL_TIMEOUT", "视频生成排队超时，任务编号已保存，点击重试可继续查询原任务，不会重复提交。");
 }
