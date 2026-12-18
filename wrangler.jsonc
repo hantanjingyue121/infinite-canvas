@@ -1,1 +1,1 @@
-{"assets":{"directory":"./apps/web/dist","not_found_handling":"single-page-application"},"compatibility_date":"2025-10-01","name":"fanyurizi-canvas"}
+{"assets":{"binding":"ASSETS","directory":"./apps/web/dist","not_found_handling":"single-page-application","run_worker_first":["/api-proxy/*"]},"compatibility_date":"2025-10-01","main":"worker/index.js","name":"fanyurizi-canvas"}
