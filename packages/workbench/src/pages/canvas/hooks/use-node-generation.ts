@@ -338,7 +338,7 @@ export function useNodeGeneration(session: CanvasSession, { setDialogNodeId, cap
         recover();
         return session.on("document.committed", ({ operation }) => {
             if (operation !== "undo" && operation !== "redo") return;
-            if (session.getSnapshot().nodes.some((node) => node.metadata?.webVideoSubmissionId)) setGenerationNodes((nodes) => nodes.map(resetWebVideoSubmission));
+            if (session.getSnapshot().nodes.some((node) => node.metadata?.webVideoSubmissionId)) setGenerationNodes((nodes) => nodes.map((node) => generationRequestsRef.current.get(node.id)?.controller.signal.aborted === false ? node : resetWebVideoSubmission(node)));
             recover();
         });
         // 配置和普通编辑更新不会自行恢复或新建任务。

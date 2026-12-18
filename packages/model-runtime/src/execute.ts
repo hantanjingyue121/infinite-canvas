@@ -60,7 +60,9 @@ export function toModelError(error: unknown, proxied?: ScriptHost["proxied"]) {
     else if (status === 503) code = "MODEL_BUSY";
     else if (networkCode === "ECONNABORTED" || networkCode === "ETIMEDOUT") code = "MODEL_TIMEOUT";
     else if (axios.isAxiosError(error) && !error.response) code = "MODEL_NETWORK";
-    return new ModelExecutionError(code, getModelErrorMessage(response?.data) ?? (axios.isAxiosError(error) ? error.message : undefined));
+    // 脚本主动抛出的中文说明（如魔搭换链/提交失败原文）直接展示，不被固定文案掩盖。
+    const scriptDetail = !axios.isAxiosError(error) && /[\u4e00-\u9fff]/.test(message) ? message : undefined;
+    return new ModelExecutionError(code, getModelErrorMessage(response?.data) ?? scriptDetail ?? (axios.isAxiosError(error) ? error.message : undefined));
 }
 
 export function assertCallScript(saved: SavedCallScripts, call: ModelRun["call"], capability: ModelCapability) {

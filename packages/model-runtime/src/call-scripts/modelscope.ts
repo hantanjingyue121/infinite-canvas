@@ -10,6 +10,52 @@ import { createCallScriptSource } from "./template.js";
 // 2026-12-18 实测换链成功，输出 modelscope-studios OSS 链接。
 export const modelscopeScripts: CallScript[] = [
     {
+        id: "modelscope-image",
+        name: "ModelScope魔搭生图",
+        description: "POST /v1/images/generations\n异步提交，GET /v1/tasks/{id} 轮询（X-ModelScope-Task-Type: image_generation），最长等待 15 分钟。\n参考图以 image_url 传入。",
+        capability: "image",
+        source: createCallScriptSource("image", String.raw`const { model, prompt, images, options, utils } = params;
+const body = { model, prompt };
+if (options.size) {
+    body.size = options.size;
+}
+if (images.length) {
+    body.image_url = [];
+    for (const image of images) {
+        body.image_url.push(await utils.toDataUrl(image));
+    }
+}
+let created;
+try {
+    created = await utils.http.post("/images/generations", body, {
+        headers: { "X-ModelScope-Async-Mode": "true" },
+    });
+} catch (error) {
+    const detail = error?.response?.data?.errors?.message || error?.response?.data?.message || error?.message;
+    throw new Error(detail ? "魔搭生图提交失败：" + detail : "魔搭生图提交失败");
+}
+const taskId = created.task_id || created.id;
+if (!taskId) {
+    const detail = created.errors?.message || created.message || created.error?.message;
+    throw new Error(detail ? "魔搭生图提交失败：" + detail : "魔搭生图提交失败：未返回任务编号");
+}
+return utils.poll(async () => {
+    const state = await utils.http.get("/tasks/" + encodeURIComponent(taskId), {
+        headers: { "X-ModelScope-Task-Type": "image_generation" },
+    });
+    if (state.task_status === "SUCCEED" || state.task_status === "SUCCESS") {
+        if (state.output_images?.length) {
+            return state.output_images;
+        }
+        throw new Error(state.errors?.message || "魔搭生图成功但未返回图片地址");
+    }
+    if (state.task_status === "FAILED" || state.task_status === "FAILURE") {
+        throw new Error(state.errors?.message || "魔搭生图失败");
+    }
+    return null;
+}, (urls) => urls, { intervalMs: 5000, timeoutMs: 900000 });`),
+    },
+    {
         id: "modelscope-video",
         name: "ModelScope魔搭视频",
         description: "POST /v1/videos/generations\n异步提交，GET /v1/tasks/{id} 轮询（X-ModelScope-Task-Type: video_generation）。\n支持模型：Wan-AI/Wan2.1-T2V-1.3B（Wan 系列自动映射）、MiniMax/MiniMax-H3。本地参考图自动经魔搭图生图换成 OSS 链接（约 2 魔粒/张）再提交。",
@@ -102,7 +148,7 @@ const toTrustedUrl = async (image) => {
             throw new Error(state.errors?.message || "魔搭参考图换链失败");
         }
         return null;
-    }, (url) => url, { intervalMs: 5000 });
+    }, (url) => url, { intervalMs: 5000, timeoutMs: 900000 });
 };
 if (images.length) {
     body.media = [];

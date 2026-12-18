@@ -894,6 +894,25 @@ for (const response of [{ status: "expired" }, { status: "done", video: { url: v
 
 const modelscopeOssUrl = "https://modelscope-studios.oss-cn-zhangjiakou.aliyuncs.com/aigc/text-to-image/reference.png";
 fixtures.push({
+    id: "modelscope-image",
+    cases: [{
+        name: "异步提交后轮询返回图片地址",
+        input: { model: "Qwen/Qwen-Image-2.1", options: { size: "720x1280" } },
+        steps: [
+            {
+                method: "post", url: root + "/v1/images/generations", headers: { "X-ModelScope-Async-Mode": "true" },
+                data: { model: "Qwen/Qwen-Image-2.1", prompt: "测试提示词", size: "720x1280" },
+                response: { task_id: "image-1" },
+            },
+            {
+                method: "get", url: root + "/v1/tasks/image-1", headers: { "X-ModelScope-Task-Type": "image_generation" },
+                response: { task_status: "SUCCEED", output_images: [modelscopeOssUrl] },
+            },
+        ],
+        result: [modelscopeOssUrl],
+    }],
+});
+fixtures.push({
     id: "modelscope-video",
     cases: [
         {
@@ -969,7 +988,7 @@ for (const fixture of fixtures) {
             await context.test("业务错误响应被拒绝", () => checkCase(script, {
                 ...create,
                 steps: [{ ...create.steps[0], response: script.capability === "text" ? [error] : error }],
-                error: /request failed/,
+                error: /request failed|模拟服务错误/,
                 deltas: undefined,
             }));
         }
