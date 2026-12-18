@@ -90,8 +90,9 @@ function NodePanel({ node, definition, record, host, theme, onImageSettingsOpenC
         if (binding && !binding.signal.aborted && getNodeDefinition(node.type) === definition) onImageSettingsOpenChange(binding.signal, open);
     }, [binding, definition, node.type, onImageSettingsOpenChange]);
     if (!binding || getNodeDefinition(node.type) !== definition) return null;
-    const ctx = buildNodeContext({ ...host, closePanel: record.close }, node, theme, host.canvas.getSnapshot().viewport.k, false, binding);
     const Panel = definition.Panel;
+    // 内置提示词面板的生成是项目级长任务：用项目作用域，点空白关面板/切换选中不中断生成；插件面板仍绑定视图生命周期。
+    const ctx = buildNodeContext({ ...host, closePanel: record.close }, node, theme, host.canvas.getSnapshot().viewport.k, false, Panel ? binding : undefined);
     if (Panel && definition.panelPresentation === "fullscreen") return <Dialog.Root open>
         <Dialog.Portal><Dialog.Content aria-describedby={undefined} data-canvas-shortcuts-ignore data-canvas-no-zoom className="fixed inset-0 z-50 bg-background text-foreground outline-none"
             onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
