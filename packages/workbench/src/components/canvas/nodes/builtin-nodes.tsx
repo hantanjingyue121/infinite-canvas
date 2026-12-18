@@ -1,4 +1,4 @@
-import { FileText, FolderPlus, Group, Image as ImageIcon, Minus, Music2, Plus, Video } from "lucide-react";
+import { FileText, FolderPlus, Group, Image as ImageIcon, Minus, Music2, Plus, StickyNote, UserRound, Video } from "lucide-react";
 
 import { NODE_SPECS } from "@infinite-canvas/shared/canvas/schema/node-specs";
 import { registerNodeDefinitions } from "@workbench/lib/canvas/node-registry";
@@ -11,6 +11,7 @@ import { TextContent } from "./text";
 import { ImageContent } from "./image";
 import { MediaContent } from "./media";
 import { GroupContent } from "./group";
+import { NoteContent, SubjectContent } from "./note-subject";
 import { registerBuiltinImageTools } from "./builtin-image-tools";
 import { registerBuiltinMediaTools } from "./builtin-media-tools";
 import { registerBuiltinNodeTools } from "./builtin-node-tools";
@@ -24,6 +25,8 @@ const BUILTIN_DEFINITIONS: CanvasNodeDefinition[] = ([
     { type: CanvasNodeType.Video, title: "视频", description: "短片、动态广告、动画", icon: <Video className={iconClass} />, Content: MediaContent, appearance: (node: ReadonlyCanvasNode) => ({ background: hasNodeMedia(node) ? "transparent" : "fill", border: "normal", bottomGradient: !hasNodeMedia(node) }), minimapColor: "#f97316", keepAspectRatio: () => true, useBuiltinPanel: { mode: "video" } },
     { type: CanvasNodeType.Audio, title: "音频", description: "配音、音乐、音效", icon: <Music2 className={iconClass} />, Content: MediaContent, appearance: (node: ReadonlyCanvasNode) => ({ background: "fill", border: "normal", bottomGradient: !hasNodeMedia(node) }), minimapColor: "#a855f7", useBuiltinPanel: { mode: "audio" } },
     { type: CanvasNodeType.Group, title: "组", description: "把多个节点归为一组", icon: <Group className={iconClass} />, Content: GroupContent, minimapColor: "#94a3b8" },
+    { type: CanvasNodeType.Note, title: "便签", description: "随手记想法、标注画布", icon: <StickyNote className={iconClass} />, Content: NoteContent, contentOverflow: "visible", hidePanel: true, minimapColor: "#f59e0b" },
+    { type: CanvasNodeType.Subject, title: "主体", description: "主图+描述，保持角色一致", icon: <UserRound className={iconClass} />, Content: SubjectContent, contentOverflow: "visible", hidePanel: true, minimapColor: "#ec4899" },
 ] satisfies Omit<CanvasNodeDefinition, "defaultSize">[]).map((def) => {
     const spec = NODE_SPECS[def.type];
     return { ...def, title: spec.title, defaultSize: { width: spec.width, height: spec.height }, defaultMetadata: spec.metadata };
@@ -37,6 +40,14 @@ export function registerBuiltinNodes() {
     registerBuiltinImageTools();
     registerBuiltinMediaTools();
     registerBuiltinNodeTools();
+    builtinPlugin.extensions.contribute(nodeResources, {
+        id: "builtin:note-resource",
+        value: { resolve: (node): CanvasNodeResource | null => node.type === CanvasNodeType.Note && node.metadata?.content ? { kind: "text", text: node.metadata.content } : null },
+    });
+    builtinPlugin.extensions.contribute(nodeResources, {
+        id: "builtin:subject-resource",
+        value: { resolve: (node): CanvasNodeResource | null => node.type === CanvasNodeType.Subject && node.metadata?.content ? { kind: "image", url: node.metadata.content } : null },
+    });
     for (const kind of ["text", "image", "video", "audio"] as const) builtinPlugin.extensions.contribute(nodeResources, {
         id: `builtin:${kind}-resource`,
         value: { resolve: (node, slotId): CanvasNodeResource | null => {
