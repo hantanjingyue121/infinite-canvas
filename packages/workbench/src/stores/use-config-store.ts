@@ -146,11 +146,21 @@ export function selectableModelsByCapability(config: AiConfig, capability?: Mode
     return config.channels.flatMap((channel) => channel.groups.flatMap((group) => group.models.filter((model) => model.capability === capability).map((model) => encodeGroupModel(group.id, model.name))));
 }
 
+/** 魔搭渠道的视频走异步任务协议；仍是默认 OpenAI 视频脚本时自动切换，用户手动选的脚本不覆盖。 */
+function effectiveScriptId(channel: ModelChannel | undefined, model: ChannelModel | undefined, scriptId: string | undefined) {
+    if (model?.capability === "video" && (scriptId === "openai-video" || scriptId === "openai-multimodal-video")) {
+        try {
+            if (new URL(channel?.baseUrl || "").hostname.endsWith("modelscope.cn")) return "modelscope-video";
+        } catch { /* 地址无效时保持原脚本，由配置检查报错 */ }
+    }
+    return scriptId;
+}
+
 export function getModelConfigIssue(config: AiConfig, value: string, scripts: CallScript[] = listCallScripts(), requestedScriptId?: string) {
     const decoded = decodeGroupModel(value);
     const name = modelOptionName(value);
     const { channel, group, model } = findGroupModel(config, value) || {};
-    const scriptId = requestedScriptId ?? (model && (model.scriptId ?? defaultCallScriptId(model.name, model.capability)));
+    const scriptId = requestedScriptId ?? effectiveScriptId(channel, model, model && (model.scriptId ?? defaultCallScriptId(model.name, model.capability)));
     const script = scripts.find((item) => item.id === scriptId);
     let reason: string;
     if (!value) reason = "modelRequired";
@@ -250,7 +260,7 @@ export function resolveModelRequestConfig(config: AiConfig, value: string, reque
     const issue = getModelConfigIssue(config, value, undefined, requestedScriptId);
     if (issue) throw new Error(issue.message);
     const { channel, group, model } = findGroupModel(config, value)!;
-    const scriptId = requestedScriptId ?? model!.scriptId ?? defaultCallScriptId(model!.name, model!.capability);
+    const scriptId = requestedScriptId ?? effectiveScriptId(channel, model, model!.scriptId ?? defaultCallScriptId(model!.name, model!.capability))!;
     const callScript = listCallScripts().find((item) => item.id === scriptId)!;
     return {
         groupId: group.id,
