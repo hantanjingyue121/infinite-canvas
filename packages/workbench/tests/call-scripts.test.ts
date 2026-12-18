@@ -958,6 +958,50 @@ fixtures.push({
     ],
 });
 
+fixtures.push({
+    id: "zhipu-video",
+    cases: [
+        {
+            name: "本地参考图转 data URL 以 image_url 提交，只传最小参数",
+            input: { model: "cogvideox-flash", images: [imageData], options: { seconds: "5", size: "720x1280" } },
+            steps: [{
+                method: "post", url: root + "/v1/videos/generations", headers: bearer,
+                data: { model: "cogvideox-flash", prompt: "测试提示词", image_url: imageData },
+                response: { id: "task-1", task_status: "PROCESSING" },
+            }],
+            result: { id: "task-1" },
+        },
+        {
+            name: "公网参考图直传",
+            input: { model: "cogvideox-flash", images: [imageUrl] },
+            steps: [{
+                method: "post", url: root + "/v1/videos/generations", headers: bearer,
+                data: { model: "cogvideox-flash", prompt: "测试提示词", image_url: imageUrl },
+                response: { id: "task-1", task_status: "PROCESSING" },
+            }],
+            result: { id: "task-1" },
+        },
+        {
+            name: "查询已完成任务返回视频地址",
+            input: { taskId: "task-1" },
+            steps: [{
+                method: "get", url: root + "/v1/async-result/task-1", headers: bearer,
+                response: { task_status: "SUCCESS", video_result: [{ url: videoUrl, cover_image_url: imageUrl }] },
+            }],
+            result: { status: "completed", result: { url: videoUrl } },
+        },
+        {
+            name: "查询失败任务返回失败",
+            input: { taskId: "task-1" },
+            steps: [{
+                method: "get", url: root + "/v1/async-result/task-1", headers: bearer,
+                response: { task_status: "FAIL" },
+            }],
+            result: { status: "failed", error: "智谱视频生成失败" },
+        },
+    ],
+});
+
 test("每个内置脚本都有独立输入输出样例，且 ID 不重复", () => {
     const actual = builtinCallScripts.map((script) => script.id).sort();
     const covered = fixtures.map((fixture) => fixture.id).sort();
